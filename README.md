@@ -1,6 +1,6 @@
 # Where To First
 
-A location explorer for Vrindavan and nearby areas. Browse nearby places, see opening hours and distances from your location, and manage the location dataset.
+A trip planner and location explorer for Vrindavan and nearby areas. Create an account, manage your trips, browse nearby places, see opening hours and distances from your location, and manage the location dataset.
 
 ## Tech Stack
 
@@ -11,7 +11,10 @@ A location explorer for Vrindavan and nearby areas. Browse nearby places, see op
 - lucide-react icons
 - MongoDB Atlas
 - Mongoose
+- Auth.js v5 (credentials)
+- React Hook Form
 - Zod
+- bcryptjs
 
 ## Getting Started
 
@@ -41,7 +44,7 @@ On Windows PowerShell:
 Copy-Item .env.example .env.local
 ```
 
-Fill in `MONGODB_URI` in `.env.local`. Never commit `.env.local`; it is already excluded by `.gitignore`.
+Fill in `MONGODB_URI` and `AUTH_SECRET` in `.env.local`. `AUTH_URL` is optional and defaults to the request host. Never commit `.env.local`; it is already excluded by `.gitignore`.
 
 ### MongoDB Atlas Setup
 
@@ -62,11 +65,13 @@ Fill in `MONGODB_URI` in `.env.local`. Never commit `.env.local`; it is already 
    MONGODB_URI=mongodb+srv://...
    ```
 
-`AUTH_SECRET` and `NEXTAUTH_URL` are reserved for the authentication phase and are not used by the current build. When authentication is implemented, generate a secret with:
+Generate a required `AUTH_SECRET` with:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
+
+Set `AUTH_URL` to the application URL, for example `http://localhost:3000`. `NEXTAUTH_URL` is accepted as a fallback. Use a strong, unique secret in every environment.
 
 ### Development
 
@@ -90,11 +95,43 @@ Open http://localhost:3000.
 
 | Route | Description |
 | --- | --- |
-| `/` | Nearby Locations, sorted by distance from your current location |
-| `/manage` | Manage Locations, edit the in-memory dataset and export it as JSON |
+| `/login` | Sign in with email and password |
+| `/register` | Create an account |
+| `/` | Authenticated Nearby Locations, sorted by distance from your current location |
+| `/manage` | Authenticated Manage Locations, edit the in-memory dataset and export it as JSON |
+| `/trips` | Authenticated trip dashboard with create, edit, and delete |
+| `/trips/[tripId]` | Authenticated trip details |
+| `/api/auth/[...nextauth]` | Auth.js session and callback endpoints |
+| `/api/auth/register` | Account registration API, rate limited |
+| `/api/trips` | List or create trips for the signed-in user |
+| `/api/trips/[tripId]` | Get, update, or delete a trip owned by the signed-in user |
 | `/api/health` | Application and MongoDB connectivity health check |
 
-Unknown URLs render the shared not-found page.
+`/`, `/manage`, and `/trips` are protected by the proxy and dashboard layout. Unknown URLs render the shared not-found page.
+
+## Authentication
+
+- Credentials-based Auth.js v5 sessions using JWT cookies valid for seven days.
+- Passwords are hashed with bcrypt using cost factor 12.
+- Login and registration attempts are rate limited with MongoDB-backed counters.
+- Unauthenticated page requests redirect to `/login` with a safe `callbackUrl`.
+- Trip API requests without a session return `401 UNAUTHORIZED`.
+
+## Trip Management
+
+Trips are scoped to the authenticated user. A trip contains a name, destination, optional description, status (`upcoming`, `active`, or `completed`), and optional start and end dates. Every query includes both the trip id and the session user id, and another user's trip is reported as not found.
+
+```text
+GET    /api/trips
+POST   /api/trips
+GET    /api/trips/:tripId
+PATCH  /api/trips/:tripId
+DELETE /api/trips/:tripId
+```
+
+Successful responses use `{ "ok": true, "data": { "trip": ... } }` or `{ "ok": true, "data": { "trips": [...] } }`. Errors use `{ "ok": false, "error": { "code": "...", "message": "..." } }`.
+
+Trip place selection is intentionally deferred to a later phase. The details page shows a placeholder for future itinerary planning.
 
 ## Health Check
 
@@ -131,68 +168,90 @@ curl http://localhost:3000/api/health
 src/
 ├─ app/
 │  ├─ (dashboard)/
-│  │  ├─ layout.tsx           # Dashboard app shell
-│  │  ├─ loading.tsx          # Shared route loading state
-│  │  ├─ error.tsx            # Shared route error state
-│  │  ├─ page.tsx             # "/" route
-│  │  └─ manage/
-│  │     └─ page.tsx          # "/manage" route
+│  │  ├─ layout.tsx           # Authenticated app shell
+│  │  ├─ page.tsx             # "/" nearby locations
+│  │  ├─ manage/page.tsx      # "/manage" location editor
+│  │  └─ trips/
+│  │     ├─ page.tsx          # "/trips" trip dashboard
+│  │     ├─ loading.tsx
+│  │     ├─ error.tsx
+│  │     └─ [tripId]/
+│  │        ├─ page.tsx       # "/trips/[tripId]" trip details
+│  │        ├─ loading.tsx
+│  │        ├─ error.tsx
+│  │        └─ not-found.tsx
 │  ├─ api/
-│  │  └─ health/
-│  │     └─ route.ts          # GET /api/health
-│  ├─ layout.tsx              # Root layout, metadata, global styles
-│  ├─ not-found.tsx           # Shared 404 page
-│  └─ globals.css             # Global styles and layout shell
+│  │  ├─ auth/[...nextauth]/route.ts
+│  │  ├─ auth/register/route.ts
+│  │  ├─ trips/route.ts       # GET/POST /api/trips
+│  │  ├─ trips/[tripId]/route.ts
+│  │  └─ health/route.ts
+│  ├─ login/page.tsx
+│  ├─ register/page.tsx
+│  ├─ layout.tsx
+│  ├─ not-found.tsx
+│  └─ globals.css
+├─ auth.ts                    # Auth.js credentials provider
+├─ auth.config.ts             # Session and proxy-safe config
+├─ proxy.ts                   # Protected route matcher
 ├─ components/
 │  ├─ layout/
-│  │  ├─ AppShell.tsx         # Container + header composition
-│  │  └─ SiteHeader.tsx       # Client header with route links
+│  │  ├─ AppShell.tsx
+│  │  └─ SiteHeader.tsx
 │  └─ shared/
-│     ├─ ErrorState.tsx       # Reusable error state
-│     ├─ LoadingState.tsx     # Reusable loading state
+│     ├─ Dialog.tsx
+│     ├─ Dialog.css
+│     ├─ ErrorState.tsx
+│     ├─ LoadingState.tsx
 │     └─ states.css
 ├─ features/
-│  ├─ location/
-│  │  └─ lib/
-│  │     └─ distance.ts       # Haversine distance calculation
-│  └─ places/
+│  ├─ auth/
+│  │  ├─ actions.ts
+│  │  ├─ components/
+│  │  ├─ lib/rate-limit-policy.ts
+│  │  └─ validations/auth.ts
+│  ├─ location/lib/distance.ts
+│  ├─ places/
+│  │  ├─ components/
+│  │  └─ lib/opening-hours.ts
+│  └─ trips/
 │     ├─ components/
-│     │  ├─ Dashboard.tsx     # Location management view
-│     │  ├─ Dashboard.css
-│     │  ├─ LocationsList.tsx # Nearby locations view
-│     │  └─ LocationsList.css
-│     └─ lib/
-│        └─ opening-hours.ts  # Opening-hours check
+│     ├─ lib/
+│     └─ validations/trip.ts
 ├─ lib/
 │  ├─ api/
-│  │  ├─ handle-route-error.ts
-│  │  └─ response.ts
-│  ├─ db/
-│  │  └─ mongoose.ts          # Cached MongoDB connection
-│  ├─ errors/
-│  │  └─ app-error.ts
-│  ├─ validations/
-│  │  └─ common.ts            # Zod helpers and ObjectId validation
-│  ├─ env.ts                  # Validated server environment
-│  └─ logger.ts               # Server-side logging
+│  ├─ auth/session.ts
+│  ├─ db/mongoose.ts
+│  ├─ errors/app-error.ts
+│  ├─ security/
+│  ├─ validations/common.ts
+│  ├─ env.ts
+│  └─ logger.ts
+├─ models/
+│  ├─ Trip.ts
+│  ├─ User.ts
+│  └─ RateLimit.ts
 ├─ services/
-│  └─ health.service.ts
+│  ├─ health.service.ts
+│  ├─ trip.service.ts
+│  └─ user.service.ts
 ├─ types/
 │  ├─ api.ts
-│  └─ location.ts
+│  ├─ auth.ts
+│  ├─ location.ts
+│  └─ trip.ts
 └─ data/
-   └─ locations.json          # Active location dataset
+   └─ locations.json
 ```
-
-The `features/`, `models/`, and `hooks/` areas will grow as authentication, trips, places, and budget features are implemented. Empty placeholder folders are intentionally not created.
 
 ## Environment Variables
 
 | Variable | Required | Description |
 | --- | --- | --- |
 | `MONGODB_URI` | Yes | MongoDB Atlas connection string. Server-only. |
-| `AUTH_SECRET` | No (reserved) | Authentication secret for the future auth phase. Server-only. |
-| `NEXTAUTH_URL` | No (reserved) | Application URL for the future auth phase. |
+| `AUTH_SECRET` | Yes | Auth.js signing secret, at least 32 characters. Server-only. |
+| `AUTH_URL` | No | Canonical application URL. Defaults to the request host. |
+| `NEXTAUTH_URL` | No | Backwards-compatible fallback for `AUTH_URL`. |
 
 Rules:
 
@@ -203,14 +262,15 @@ Rules:
 
 ## Data
 
-Location records currently live in `src/data/locations.json`. The `/manage` page edits the dataset in memory and can export the current list as `locations.json`. Edits are not persisted to a server. MongoDB integration is prepared at the connection layer; place, trip, and user models are intentionally not implemented yet.
+Users, rate-limit counters, and trips are persisted in MongoDB. Location records currently live in `src/data/locations.json`. The `/manage` page edits the location dataset in memory and can export the current list as `locations.json`; those edits are not persisted to a server. Trip place selection and location persistence are planned for later phases.
 
 ## Architecture Notes
 
-- Server Components are the default. Client Components are used only for interactive views and the header.
+- Server Components are the default. Client Components are used for forms, dialogs, and interactive views.
 - The App Router owns routing and composition; feature code lives under `src/features`.
 - Database and environment configuration are server-only.
 - The Mongoose connection is cached globally to reuse connections and survive development hot reloads.
+- Trip data access is centralized in `trip.service.ts`, scoped by session user id, and prepared for future place cleanup on trip deletion.
 - API routes return consistent `{ ok, data }` or `{ ok, error }` responses.
 - Errors are centralized and mapped to safe public messages.
 
@@ -221,4 +281,4 @@ npm run build
 npm run start
 ```
 
-Set `MONGODB_URI` in the production environment before starting the server.
+Set `MONGODB_URI`, `AUTH_SECRET`, and `AUTH_URL` in the production environment before starting the server. Use HTTPS in production so Auth.js issues secure session cookies.

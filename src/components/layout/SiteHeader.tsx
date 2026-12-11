@@ -14,6 +14,7 @@ function SiteHeader({ user }: SiteHeaderProps) {
   const pathname = usePathname();
   const isNearby = pathname === '/';
   const isManage = pathname.startsWith('/manage');
+  const isTrips = pathname.startsWith('/trips');
 
   return (
     <div className="app-header">
@@ -40,6 +41,9 @@ function SiteHeader({ user }: SiteHeaderProps) {
         </Link>
         <Link className={`nav-tab ${isManage ? 'active' : ''}`} href="/manage">
           Manage Locations
+        </Link>
+        <Link className={`nav-tab ${isTrips ? 'active' : ''}`} href="/trips">
+          Trips
         </Link>
       </div>
     </div>
