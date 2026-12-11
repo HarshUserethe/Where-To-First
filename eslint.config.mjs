@@ -6,7 +6,7 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    files: ['src/components/LocationsList.tsx'],
+    files: ['src/features/places/components/LocationsList.tsx'],
     rules: {
       'react-hooks/set-state-in-effect': 'off',
       '@next/next/no-img-element': 'off',
