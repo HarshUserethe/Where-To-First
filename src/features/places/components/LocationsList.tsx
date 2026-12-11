@@ -2,44 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Clock, Navigation } from 'lucide-react';
+import LoadingState from '@/components/shared/LoadingState';
+import { getDistanceInKm } from '@/features/location/lib/distance';
+import { isOpenNow } from '@/features/places/lib/opening-hours';
 import locationsData from '@/data/locations.json';
 import './LocationsList.css';
 import type { Location, SortedLocation, UserLocation } from '@/types/location';
 
 const locations: Location[] = locationsData;
-
-function getDistanceFromLatLonInKm(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number
-): number {
-  const R = 6371;
-  const dLat = (lat2 - lat1) * (Math.PI / 180);
-  const dLon = (lon2 - lon1) * (Math.PI / 180);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * (Math.PI / 180)) *
-      Math.cos(lat2 * (Math.PI / 180)) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-function isOpen(
-  open_from: string,
-  open_to: string,
-  then_open_from: string,
-  then_open_to: string,
-  currentTime: string
-): boolean {
-  const ct = currentTime;
-  function between(time: string, start: string, end: string): boolean {
-    return time >= start && time <= end;
-  }
-  return between(ct, open_from, open_to) || between(ct, then_open_from, then_open_to);
-}
 
 function LocationsList() {
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
@@ -74,7 +44,7 @@ function LocationsList() {
       return [];
     }
     const locationsWithDistance: SortedLocation[] = locations.map((loc) => {
-      const dist = getDistanceFromLatLonInKm(
+      const dist = getDistanceInKm(
         userLocation.latitude,
         userLocation.longitude,
         loc.latitude,
@@ -131,10 +101,10 @@ function LocationsList() {
       </div>
 
       {!userLocation && (
-        <div className="loading-state">
-          <Navigation size={32} />
-          <p>Getting your location...</p>
-        </div>
+        <LoadingState
+          message="Getting your location..."
+          icon={<Navigation size={32} />}
+        />
       )}
 
       {userLocation && (
@@ -142,11 +112,13 @@ function LocationsList() {
           {sortedLocations
             .filter((loc) => selectedFilter === 'all' || loc.filter === selectedFilter)
             .map((loc) => {
-              const open = isOpen(
-                loc.open_from,
-                loc.open_to,
-                loc.then_open_from,
-                loc.then_open_to,
+              const open = isOpenNow(
+                {
+                  openFrom: loc.open_from,
+                  openTo: loc.open_to,
+                  secondOpenFrom: loc.then_open_from,
+                  secondOpenTo: loc.then_open_to,
+                },
                 currentTime
               );
               return (

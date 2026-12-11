@@ -18,23 +18,6 @@
   font-size: 14px;
 }
 
-.loading-state {
-  text-align: center;
-  padding: 60px 20px;
-  color: #6c757d;
-}
-
-.loading-state svg {
-  color: #4a90e2;
-  margin-bottom: 12px;
-  animation: pulse 2s infinite;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-
 .locations-grid {
   display: grid;
   gap: 16px;
